@@ -8,16 +8,33 @@ from typing import Optional, Union
 API_KEY_ENV = "CHKSZ_API_KEY"
 
 
-def get_default_secrets_file() -> Path:
-    if getattr(sys, "frozen", False):
+def get_app_data_dir() -> Path:
+    if not getattr(sys, "frozen", False):
+        return Path(__file__).resolve().parent.parent / "data"
+
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "CDown"
+
+    if os.name == "nt":
         local_app_data = os.environ.get("LOCALAPPDATA")
         base_directory = (
             Path(local_app_data)
             if local_app_data
             else Path.home() / "AppData" / "Local"
         )
-        return base_directory / "CDown" / "secrets.json"
-    return Path(__file__).resolve().parent.parent / "data" / "secrets.json"
+        return base_directory / "CDown"
+
+    xdg_data_home = os.environ.get("XDG_DATA_HOME")
+    base_directory = (
+        Path(xdg_data_home)
+        if xdg_data_home
+        else Path.home() / ".local" / "share"
+    )
+    return base_directory / "CDown"
+
+
+def get_default_secrets_file() -> Path:
+    return get_app_data_dir() / "secrets.json"
 
 
 def load_api_key(secrets_file: Optional[Union[str, Path]] = None) -> str:

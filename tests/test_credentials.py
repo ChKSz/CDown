@@ -8,6 +8,7 @@ from unittest.mock import patch
 import src.credentials as credentials
 from src.credentials import (
     API_KEY_ENV,
+    get_app_data_dir,
     get_default_secrets_file,
     load_api_key,
     save_api_key,
@@ -45,11 +46,30 @@ class CredentialTests(unittest.TestCase):
     def test_frozen_app_uses_local_app_data(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(credentials.sys, "frozen", True, create=True):
-                with patch.dict(os.environ, {"LOCALAPPDATA": directory}):
-                    self.assertEqual(
-                        get_default_secrets_file(),
-                        Path(directory) / "CDown" / "secrets.json",
-                    )
+                with patch.object(credentials.sys, "platform", "win32"):
+                    with patch.object(credentials.os, "name", "nt"):
+                        with patch.dict(
+                            os.environ, {"LOCALAPPDATA": directory}
+                        ):
+                            self.assertEqual(
+                                get_default_secrets_file(),
+                                Path(directory) / "CDown" / "secrets.json",
+                            )
+
+    def test_frozen_macos_app_uses_application_support(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(credentials.sys, "frozen", True, create=True):
+                with patch.object(credentials.sys, "platform", "darwin"):
+                    with patch.object(
+                        credentials.Path, "home", return_value=Path(directory)
+                    ):
+                        self.assertEqual(
+                            get_app_data_dir(),
+                            Path(directory)
+                            / "Library"
+                            / "Application Support"
+                            / "CDown",
+                        )
 
 
 if __name__ == "__main__":

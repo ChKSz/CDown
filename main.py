@@ -29,7 +29,7 @@ from PyQt6.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QFont
 
 from src.chksz_api import ChKSzClient, download_cover
-from src.credentials import load_api_key, save_api_key
+from src.credentials import get_app_data_dir, load_api_key, save_api_key
 from src.downloader import DownloadTask, DownloadStatus, DownloadWorker
 from src.metadata import embed_metadata, extract_lyrics
 from src.progress_db import ProgressDB
@@ -38,7 +38,8 @@ from src.qq_music_api import QQMusicPlaylistClient
 
 APP_NAME = "CDown"
 APP_VERSION = "1.1.0"
-SETTINGS_FILE = str(Path(__file__).parent / "data" / "settings.json")
+APP_DATA_DIR = get_app_data_dir()
+SETTINGS_FILE = str(APP_DATA_DIR / "settings.json")
 MAX_RESOLVE_WORKERS = 4
 
 PLATFORM_QUALITIES = {
@@ -428,8 +429,8 @@ class MainWindow(QMainWindow):
         self.settings = load_settings()
         self.api_key = load_api_key()
         self.api_client = self._create_api_client(self.api_key)
-        os.makedirs(str(Path(__file__).parent / "data"), exist_ok=True)
-        self.db = ProgressDB(str(Path(__file__).parent / "data" / "cdown_progress.db"))
+        os.makedirs(APP_DATA_DIR, exist_ok=True)
+        self.db = ProgressDB(str(APP_DATA_DIR / "cdown_progress.db"))
         self.download_manager = DownloadManager(max_threads=self.settings["threads"])
         self.tasks = {}
         self.task_rows = {}
