@@ -8,7 +8,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-CDown 是一个基于 PyQt6 的网易云音乐下载器。它使用 ChKSz API 获取歌单信息，下载高音质音频文件（最高支持 jymaster/超清母带），并将元数据（封面、歌词、翻译）嵌入到下载的文件中。
+CDown 是一个基于 PyQt6 的 QQ / 网易云多平台音乐下载器。网易云歌单、
+两个平台的单曲搜索和音频解析使用 ChKSz API；QQ 歌单元数据由独立
+客户端读取。下载完成后向 FLAC、MP3 等文件嵌入封面、歌词和歌曲信息。
 
 ## 项目结构
 
@@ -16,15 +18,18 @@ CDown 是一个基于 PyQt6 的网易云音乐下载器。它使用 ChKSz API �
 CDown/
 ├── src/                    # 源代码目录
 │   ├── chksz_api.py       # API 客户端
+│   ├── credentials.py     # API Key 本地读取与保存
 │   ├── downloader.py      # 下载管理器
 │   ├── metadata.py        # 元数据嵌入
-│   └── progress_db.py     # 进度数据库
+│   ├── progress_db.py     # 进度数据库
+│   └── qq_music_api.py    # QQ 歌单客户端与统一字段映射
 ├── data/                   # 数据目录
 │   ├── settings.json      # 用户设置
 │   └── cdown_progress.db  # 下载进度数据库
 ├── docs/                   # 文档目录
 │   ├── CLAUDE.md          # 本文件
 │   └── chksz_api_doc.md   # API 参考文档
+├── tests/                  # unittest 自动化测试
 ├── main.py                 # 主程序入口
 ├── requirements.txt        # 依赖列表
 ├── CDown.spec             # PyInstaller 配置
@@ -57,7 +62,7 @@ build.bat
 - **main.py**: 主程序入口和 GUI 实现
   - `MainWindow`: 主窗口，管理 UI、歌单加载和下载调度
   - `DownloadManager`: 使用 threading.Semaphore 管理并发下载（可配置线程池大小）
-  - Worker 线程: `PlaylistWorker`、`MusicInfoWorker`、`LyricWorker` 用于异步 API 调用
+  - Worker 线程: `PlaylistWorker`、`QQPlaylistWorker`、`SearchWorker`、`MusicInfoWorker`、`LyricWorker` 用于异步 API 调用
   - 设置持久化: 保存到 `data/settings.json`
   - 数据库: `data/cdown_progress.db` 用于跟踪下载进度
 
@@ -67,8 +72,11 @@ build.bat
   - 使用 `.downloading` 临时文件支持断点续传，完成后重命名为最终文件
 
 - **src/chksz_api.py**: ChKSz 音乐服务的 API 客户端
-  - 基础 URL: `https://api.chksz.top/api`
-  - 函数: `get_playlist()`、`get_music_info()`、`get_lyric()`、`download_cover()`、`search_songs()`
+  - 基础 URL: `https://api.chksz.com/api`
+  - `ChKSzClient` 统一注入个人 API Key、解析错误和额度响应头
+  - 所有业务请求共享每分钟 20 次的节流器；`429` 按 `Retry-After` 最多重试一次
+  - 方法: `get_playlist()`、`get_music_info()`、`get_lyric()`、`search_songs()`、`get_qq_music()`
+  - `download_cover()` 请求第三方封面，不转发 API Key
   - 音质等级: `jymaster`（超清母带，默认）> `hires` > `lossless` > `exhigh` > `standard`
   - API 详细文档见 `docs/chksz_api_doc.md`
 
@@ -78,7 +86,7 @@ build.bat
   - 通过 `parse_lrc_to_uslt()` 将 LRC 格式歌词解析为纯文本
 
 - **src/progress_db.py**: SQLite 持久化层
-  - 表 `downloads` 包含歌曲元数据、下载进度和状态字段
+  - 表 `downloads` 包含歌曲元数据、下载进度、来源平台和原始歌曲 ID
   - 状态值: `pending`、`downloading`、`paused`、`completed`、`failed`
 
 ### 线程模型
@@ -89,13 +97,13 @@ build.bat
 
 ### 下载流程
 
-1. 用户输入歌单 ID → `PlaylistWorker` 从 API 获取歌单
-2. GUI 扫描输出目录，查找已存在文件（`.mp3`、`.flac`、`.m4a`）和未完成下载（`.downloading`）
-3. 用户点击下载 → `MusicInfoWorker` 解析实际下载 URL 和音质等级
-4. `LyricWorker` 并行获取歌词
-5. 通过 `download_cover()` 下载封面
-6. `DownloadWorker` 流式下载文件并回调进度，保存到 `.downloading` 临时文件
-7. 完成后：重命名临时文件，通过 `embed_metadata()` 嵌入元数据
+1. 用户选择平台并输入歌单 ID；网易云使用 `PlaylistWorker`，QQ 使用 `QQPlaylistWorker`
+2. 也可以通过 `SearchWorker` 按当前平台调用 ChKSz 搜索并生成单曲任务
+3. GUI 扫描输出目录，查找已存在音频和未完成下载（`.downloading`）
+4. 用户点击下载，`MusicInfoWorker` 按任务平台调用 `163_music` 或 `qq_music`
+5. 网易云由 `LyricWorker` 获取歌词；QQ 歌词直接取自 `qq_music` 响应
+6. 通过 `download_cover()` 下载封面
+7. `DownloadWorker` 流式下载文件，完成后通过 `embed_metadata()` 嵌入元数据
 8. 进度每 10% 保存一次到数据库，完成时最终保存
 
 ### 文件命名
@@ -115,6 +123,9 @@ build.bat
 
 如果用户账号权限不足，API 会自动降级到可用音质。
 
+QQ 原生 `size` 值为 `master`、`hires`、`flac`、`320k` 和 `128k`。
+任务持久化 ID 使用 `qq:<songmid>`；实际解析时只向 ChKSz 传原始 MID。
+
 ## 设置配置
 
 保存到 `data/settings.json`:
@@ -122,7 +133,12 @@ build.bat
 - `level`: 音质等级（默认: `jymaster (超清母带)`）
 - `threads`: 并发下载线程数（默认: 5，范围: 1-20）
 - `last_playlist`: 最后输入的歌单 ID
+- `platform`: 当前平台，取值为 `netease` 或 `qq`
 - `window_width`、`window_height`: 窗口尺寸
+
+个人 API Key 优先读取环境变量 `CHKSZ_API_KEY`，否则保存到 Git 已忽略的
+`data/secrets.json`；打包后保存到 `%LOCALAPPDATA%\CDown\secrets.json`。禁止将
+Key 写入日志、文档示例或受版本控制的配置文件。
 
 ## 打包说明
 
