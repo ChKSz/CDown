@@ -15,7 +15,7 @@ def get_app_data_dir() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "CDown"
 
-    if os.name == "nt":
+    if sys.platform == "win32":
         local_app_data = os.environ.get("LOCALAPPDATA")
         base_directory = (
             Path(local_app_data)

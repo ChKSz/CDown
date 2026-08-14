@@ -47,14 +47,11 @@ class CredentialTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(credentials.sys, "frozen", True, create=True):
                 with patch.object(credentials.sys, "platform", "win32"):
-                    with patch.object(credentials.os, "name", "nt"):
-                        with patch.dict(
-                            os.environ, {"LOCALAPPDATA": directory}
-                        ):
-                            self.assertEqual(
-                                get_default_secrets_file(),
-                                Path(directory) / "CDown" / "secrets.json",
-                            )
+                    with patch.dict(os.environ, {"LOCALAPPDATA": directory}):
+                        self.assertEqual(
+                            get_default_secrets_file(),
+                            Path(directory) / "CDown" / "secrets.json",
+                        )
 
     def test_frozen_macos_app_uses_application_support(self):
         with tempfile.TemporaryDirectory() as directory:
